@@ -101,14 +101,7 @@ export default createAdapter(createEntry(), import.meta.url);
  * The manifest is written to the current working directory (the plugin root),
  * not into dist/, because OpenClaw reads it from the installed package root.
  */
-function generateManifest(pluginEntry: {
-  id: string;
-  name: string;
-  description?: string;
-  configSchema?: unknown;
-  contracts?: unknown;
-  activation?: unknown;
-}): void {
+function generateManifest(pluginEntry: PluginEntry): void {
   // Read version from package.json in the plugin's root directory.
   // process.cwd() is the plugin root when invoked via `npm run build`.
   let version = "0.0.0";
@@ -141,6 +134,10 @@ function generateManifest(pluginEntry: {
 
   if (pluginEntry.contracts) {
     manifest.contracts = pluginEntry.contracts;
+  }
+
+  for (const field of ["configContracts", "toolMetadata", "cliCommands"] as const) {
+    if (pluginEntry[field] !== undefined) manifest[field] = pluginEntry[field];
   }
 
   // activation defaults to onStartup: true if not specified.

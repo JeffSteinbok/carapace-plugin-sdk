@@ -65,7 +65,7 @@ Nothing else to write. No registration boilerplate, no result wrapping, no manif
 |-----------|-------------|
 | `execute()` returning a plain object | Wrapping in the OpenClaw result format: JSON text in `content` for the model, the structured value in `details` for Code Mode scripts |
 | `configSchema` TypeBox schema | JSON Schema for the manifest + OpenClaw settings UI (defaults to an empty object schema if omitted) |
-| Tool names | `contracts.tools` list in the manifest — auto-discovered even for raw `register()` plugins |
+| Tool names | `contracts.tools` list in the manifest — derived by `definePlugin` and declared explicitly by raw `register()` plugins |
 | `src/plugin.ts` | `dist/adapter.js`, `dist/bin/*.js`, `openclaw.plugin.json` |
 
 ### Result grading (v3)
@@ -73,6 +73,77 @@ Nothing else to write. No registration boilerplate, no result wrapping, no manif
 Since v3, the value you return is also the result's `details`. OpenClaw grades a tool call from `details`, so a top-level `error` (truthy), `ok: false`, `success: false`, `timedOut: true`, nonzero `exitCode`, or a failure-word `status` (`"failed"`, `"unavailable"`, `"disabled"`, `"cancelled"`, `"invalid"`, …) marks the call failed. Return those keys only to signal failure; put domain values that use these names under a wrapper key (`{ shipment: { status } }`).
 
 Upgrading from v2 needs no code changes unless a tool returns one of those keys as ordinary data.
+
+## Secrets in plugin config (v3.4)
+
+Use `secretInputSchema()` on credential fields and declare the same paths in
+`configContracts.secretInputs.paths`. The schema accepts a plaintext string
+or an OpenClaw `env`, `store`, `file`, or `exec` reference in stored config.
+
+```ts
+import { definePlugin, secretInputSchema } from "carapace-plugin-sdk";
+import { Type } from "@sinclair/typebox";
+
+export const createEntry = definePlugin({
+  id: "example",
+  name: "Example",
+  configSchema: Type.Object({
+    apiKey: Type.Optional(secretInputSchema(Type.String({ minLength: 1 }))),
+  }),
+  configContracts: { secretInputs: { paths: [{ path: "apiKey", expected: "string" }] } },
+  tools: (tool) => [tool({
+    name: "check",
+    description: "Check whether the service is configured.",
+    parameters: Type.Object({}),
+    async execute(_params, config) {
+      // config.apiKey is string | undefined.
+      return { configured: Boolean(config.apiKey) };
+    },
+  })],
+});
+```
+
+Use plugin-config-relative paths such as `accounts.*.token` for record or array
+entries. OpenClaw uses those paths for startup resolution, audit, and Settings
+redaction. Leave `ownerKind` unset unless the plugin can isolate a failed
+capability or route. OpenClaw resolves Gateway refs before tools run. If a ref
+reaches a Carapace tool, the SDK fails the call with a generic configuration
+error. The standalone CLI still reads plaintext from the same environment
+variables, for example `EXAMPLE_API_KEY`.
+
+Carapace redacts literal values at declared paths in tool results, partial
+updates, and `ctx.logger` messages. Tool exceptions are sanitized when
+credentials are present. Keep credentials out of results and app-owned logging
+and handle derived credentials, encoded values, and any other logging or
+transport surfaces in the plugin.
+
+[OpenClaw config contracts](https://github.com/openclaw/openclaw/blob/v2026.12.3/docs/plugins/manifest/config-and-secrets.md)
+
+## Managed install capability review (v3.4)
+
+`definePlugin` derives `contracts.tools` from its tool definitions. Supply
+additional `contracts` only for capabilities the plugin implements. Use
+`contracts.conversationAccess: ["read"]` for plugins that require raw
+conversation access. Add `toolMetadata` for availability signals, tool profiles,
+and execution properties. Native root CLI commands can be advertised in
+`cliCommands` and matched by `activation.onCommands`. Plugins register native
+hooks in their runtime entry and can declare the related capability contracts.
+Use `activation.onStartup: false` for plugins that can load on demand. Carapace
+keeps its existing startup default for entries without activation metadata.
+The SDK's template fixture checks the generated manifest before running its CLI.
+
+On a managed install or enable, review the capabilities OpenClaw displays and
+approve them when intended. OpenClaw publishes the staged install after approval.
+Expanded capabilities can prompt again on update. For a noninteractive install,
+update, or enable, review the capabilities first and pass the explicit flag.
+
+```sh
+openclaw plugins install <package> --accept-capabilities
+openclaw plugins update <plugin-id> --accept-capabilities
+openclaw plugins enable <plugin-id> --accept-capabilities
+```
+
+[OpenClaw capability fields](https://github.com/openclaw/openclaw/blob/v2026.12.3/docs/plugins/manifest/capabilities.md) · [Capability consent](https://github.com/openclaw/openclaw/blob/v2026.12.3/docs/plugins/manage-plugins.md#capability-consent) · [SDK compatibility and review dates](SDK-COMPATIBILITY.md)
 
 ## Compact results for the model (v3.2)
 
@@ -119,8 +190,13 @@ derived from tool arguments.
 | `senderIsOwner` | Trusted owner bit |
 | `accessGroups` | `accessGroups` from the live OpenClaw root config |
 | `logger` | The plugin logger, when the host provides one |
+| `signal` | Cancellation signal for the current tool invocation, when supplied |
+| `onUpdate` | Partial-result and public progress callback, when supplied |
 
-Tools that don't declare `ctx` keep working. In the standalone CLI every field is absent.
+Tools that don't declare `ctx` keep working. In the standalone CLI, agent, session,
+workspace, channel, sender, access groups, logger, cancellation and progress fields are
+all absent. Pass `ctx.signal` to cancellable work such as `fetch` and send public
+progress with `ctx.onUpdate?.({ content: [], details: {}, progress: { text: "Fetching", visibility: "channel", privacy: "public" } })`.
 
 To support this, `definePlugin` registers each tool as a factory,
 `api.registerTool((toolContext) => tool, { name })`. The factory function also

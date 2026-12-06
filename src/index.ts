@@ -23,7 +23,14 @@ import {
   type ToolLogger,
 } from "./access.js";
 
+import type { PluginTool, PluginToolRegistration, PluginToolOptions, ToolUpdateCallback } from "./host-tool.js";
+import type { PluginContracts, PluginManifestMetadata, PluginSecretInputs } from "./manifest.js";
+import { readPluginSecrets, redactPayload, redactText, type ResolvedPluginConfig } from "./secrets.js";
+
 export * from "./access.js";
+export type * from "./host-tool.js";
+export type * from "./manifest.js";
+export { secretInputSchema, type SecretRef, type SecretInput, type ResolvedPluginConfig } from "./secrets.js";
 
 // ---------------------------------------------------------------------------
 // definePlugin — the primary authoring API
@@ -37,7 +44,7 @@ interface ToolDef {
   name: string;
   label?: string;
   description: string;
-  parameters: unknown;
+  parameters: object;
   execute(params: Record<string, unknown>, config: unknown, ctx: ToolCallContext): Promise<unknown>;
   view?(result: unknown, params: Record<string, unknown>): unknown;
 }
@@ -129,8 +136,8 @@ export function definePlugin<TConfigSchema extends TObject = TObject>(def: {
   name: string;
   /** One-sentence description of what the plugin does. */
   description?: string;
-  /** When to load the plugin. Defaults to `{ onStartup: true }`. */
-  activation?: { onStartup?: boolean };
+  /** Additional static ownership. Tool names are always derived from the registrations. */
+  contracts?: Omit<PluginContracts, "tools">;
   /**
    * TypeBox schema for the plugin's config block.
    *
@@ -146,11 +153,11 @@ export function definePlugin<TConfigSchema extends TObject = TObject>(def: {
    * Using a callback (rather than a plain array) is what allows TypeScript to
    * thread the config type through to each tool's `execute` function.
    */
-  tools: (tool: ToolFactory<Static<TConfigSchema>>) => ToolDef[];
-}): () => PluginEntry {
+  tools: (tool: ToolFactory<ResolvedPluginConfig<Static<TConfigSchema>>>) => ToolDef[];
+} & PluginManifestMetadata): () => PluginEntry {
   return () => {
     // The factory is identity at runtime — all type magic is compile-time only.
-    const toolFactory = ((toolDef: unknown) => toolDef) as ToolFactory<Static<TConfigSchema>>;
+    const toolFactory = ((toolDef: unknown) => toolDef) as ToolFactory<ResolvedPluginConfig<Static<TConfigSchema>>>;
     const toolDefs = def.tools(toolFactory);
 
     return {
@@ -159,18 +166,21 @@ export function definePlugin<TConfigSchema extends TObject = TObject>(def: {
       description: def.description,
       activation: def.activation ?? { onStartup: true },
       // Derive contracts from the declared tools so the manifest is always accurate.
-      contracts: { tools: toolDefs.map((t) => t.name) },
+      contracts: { ...def.contracts, tools: toolDefs.map((t) => t.name) },
+      configContracts: def.configContracts,
+      toolMetadata: def.toolMetadata,
+      cliCommands: def.cliCommands,
       // TypeBox TObject is valid JSON Schema — pass through for the manifest generator.
       configSchema: def.configSchema as unknown as PluginEntry["configSchema"],
       register(api: PluginApi) {
-        // OpenClaw validates pluginConfig against configSchema before calling register(),
-        // so this cast is safe. Fall back to empty object if config is not yet set.
-        const config = (api.pluginConfig ?? {}) as Static<TConfigSchema>;
+        const config = api.pluginConfig ?? {};
 
         const logger = api.logger;
 
         for (const toolDef of toolDefs) {
-          api.registerTool(createToolFactory(toolDef, config, logger), { name: toolDef.name });
+          const factory = createToolFactory(toolDef, config, logger, def.configContracts?.secretInputs);
+          const optional = def.toolMetadata?.[toolDef.name]?.optional;
+          api.registerTool(factory, { name: toolDef.name, ...(optional === undefined ? {} : { optional }) });
         }
       },
     };
@@ -190,24 +200,55 @@ export function definePlugin<TConfigSchema extends TObject = TObject>(def: {
  * filter registrations by name, the standalone CLI, and test harnesses that
  * call `tool.execute(id, params)` directly all keep working unchanged.
  */
-function createToolFactory(toolDef: ToolDef, config: unknown, logger: ToolLogger | undefined) {
-  const makeTool = (resolveCtx: () => ToolCallContext) => ({
+function createToolFactory(
+  toolDef: ToolDef,
+  config: unknown,
+  logger: ToolLogger | undefined,
+  secretInputs?: PluginSecretInputs,
+) {
+  const makeTool = (host?: HostToolContext): PluginTool => ({
     name: toolDef.name,
     label: toolDef.label ?? toolDef.name,
     description: toolDef.description,
     parameters: toolDef.parameters,
-    // Wrap the result automatically — execute() returns plain values, not formatResult().
-    execute: async (_toolCallId: string, params: Record<string, unknown>) => {
-      const result = await toolDef.execute(params, config, resolveCtx());
-      return formatResult(result, modelView(toolDef, result, params, logger));
+    execute: async (_toolCallId, input, signal, onUpdate) => {
+      const params = input as Record<string, unknown>;
+      const secrets = readPluginSecrets(config, secretInputs);
+      const safeLogger = logger && secrets.length ? {
+        info: (message: string) => logger.info?.(redactText(message, secrets)),
+        warn: (message: string) => logger.warn?.(redactText(message, secrets)),
+      } : logger;
+      const progress: ToolUpdateCallback | undefined = onUpdate && secrets.length ? (update) => {
+        onUpdate({
+          ...update,
+          content: update.content.map((part) => part.type === "text"
+            ? { ...part, text: redactText(part.text, secrets) }
+            : { ...part, data: redactText(part.data, secrets), mimeType: redactText(part.mimeType, secrets) }),
+          details: redactPayload(update.details, secrets),
+          progress: update.progress && {
+            ...update.progress,
+            text: redactText(update.progress.text, secrets),
+            id: update.progress.id && redactText(update.progress.id, secrets),
+          },
+        });
+      } : onUpdate;
+      // Resolve the context per call so accessGroups come from the live snapshot.
+      const ctx = host || safeLogger || signal || progress
+        ? buildToolCallContext(host, safeLogger, signal, progress)
+        : EMPTY_TOOL_CALL_CONTEXT;
+      try {
+        const result = await toolDef.execute(params, config, ctx);
+        const view = modelView(toolDef, result, params, safeLogger);
+        return formatResult(redactPayload(result, secrets), redactPayload(view, secrets));
+      } catch (error) {
+        if (!secrets.length) throw error;
+        throw new Error(signal?.aborted ? "Plugin tool execution aborted." : "Plugin tool execution failed.");
+      }
     },
   });
 
-  // The context is resolved per call so accessGroups come from the live runtime config.
-  const factory = (toolContext?: HostToolContext) =>
-    makeTool(() => buildToolCallContext(toolContext, logger));
-
-  const staticTool = makeTool(() => (logger ? buildToolCallContext(undefined, logger) : EMPTY_TOOL_CALL_CONTEXT));
+  const factory = (toolContext?: HostToolContext) => makeTool(toolContext);
+  const staticTool = makeTool();
   for (const [key, value] of Object.entries(staticTool)) {
     // `name` is a read-only (but configurable) Function property, so define rather than assign.
     Object.defineProperty(factory, key, { value, enumerable: true, configurable: true, writable: true });
@@ -234,7 +275,7 @@ export type PluginApi = {
    * `definePlugin` registers factories and passes `{ name }` so the host can match
    * the factory to `contracts.tools`; wrappers should forward `opts` unchanged.
    */
-  registerTool: (tool: unknown, opts?: { name?: string; names?: string[]; optional?: boolean }) => void;
+  registerTool: (tool: PluginToolRegistration, opts?: PluginToolOptions) => void;
   /** Plugin-scoped logger provided by the host, when available. */
   logger?: ToolLogger;
   /**
@@ -251,7 +292,7 @@ export type PluginApi = {
  * When using `definePlugin`, this is constructed automatically.
  * Exported for advanced plugins that build it manually.
  */
-export interface PluginEntry {
+export interface PluginEntry extends PluginManifestMetadata {
   /** Unique plugin id. Used as the CLI binary name and OpenClaw config key. */
   id: string;
   /** Human-readable display name. */
@@ -259,9 +300,7 @@ export interface PluginEntry {
   /** One-sentence description. */
   description?: string;
   /** Tool names this plugin promises to register. Derived automatically by `definePlugin`. */
-  contracts?: { tools: string[] };
-  /** When to load the plugin. Defaults to `{ onStartup: true }`. */
-  activation?: { onStartup?: boolean };
+  contracts?: PluginContracts & { tools: string[] };
   /**
    * JSON Schema for the plugin's config block.
    * Pass a TypeBox `Type.Object(...)` — it is valid JSON Schema and gives you type inference.
@@ -362,6 +401,18 @@ function modelView(
  * @param entry - The object returned by `createEntry()`.
  * @param callerUrl - Pass `import.meta.url` from the generated adapter file.
  */
+/** Convert manifest JSON Schema to the runtime entry's schema wrapper. */
+export function normalizePluginEntry(entry: PluginEntry) {
+  const { configSchema } = entry;
+  return {
+    ...entry,
+    description: entry.description ?? "",
+    configSchema: configSchema && typeof configSchema === "object" && !Array.isArray(configSchema)
+      ? { jsonSchema: configSchema as Record<string, unknown> }
+      : undefined,
+  };
+}
+
 export function createAdapter(entry: PluginEntry, callerUrl: string): unknown {
   // v2: contracts.tools is required — plugins must declare tools via definePlugin
   // or set contracts.tools explicitly. The ensureContracts fallback has been removed.
@@ -374,27 +425,30 @@ export function createAdapter(entry: PluginEntry, callerUrl: string): unknown {
 
   const req = createRequire(callerUrl);
 
+  const subpath = "openclaw/plugin-sdk/plugin-entry";
   try {
-    const sdk = req("openclaw/plugin-sdk/plugin-entry") as {
-      definePluginEntry?: (e: unknown) => unknown;
-    };
-
-    if (typeof sdk.definePluginEntry !== "function") {
-      throw new Error(
-        "OpenClaw SDK loaded but did not export `definePluginEntry`. Upgrade the `openclaw` package.",
-      );
-    }
-
-    const defined = sdk.definePluginEntry(entry) as Record<string, unknown>;
-    // definePluginEntry may strip contracts — preserve them from the entry.
-    if (entry.contracts && !defined.contracts) {
-      defined.contracts = entry.contracts;
-    }
-    return defined;
+    req.resolve(subpath);
   } catch (err: unknown) {
     if (isModuleNotFoundError(err)) return entry;
     throw err;
   }
+
+  const sdk = req(subpath) as {
+    definePluginEntry?: (entry: ReturnType<typeof normalizePluginEntry>) => Record<string, unknown>;
+  };
+
+  if (typeof sdk.definePluginEntry !== "function") {
+    throw new Error(
+      "OpenClaw SDK loaded but did not export `definePluginEntry`. Upgrade the `openclaw` package.",
+    );
+  }
+
+  const defined = sdk.definePluginEntry(normalizePluginEntry(entry));
+  // definePluginEntry may strip contracts — preserve them from the entry.
+  if (entry.contracts && !defined.contracts) {
+    defined.contracts = entry.contracts;
+  }
+  return defined;
 }
 
 function isModuleNotFoundError(err: unknown): boolean {
