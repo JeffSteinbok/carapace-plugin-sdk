@@ -84,7 +84,11 @@ interface Tool {
  * tools then see an empty `ctx` and behave as an unrestricted local caller.
  */
 function resolveCliTools(tool: unknown): Tool[] {
-  if (typeof tool !== "function") return tool ? [tool as Tool] : [];
+  if (typeof tool !== "function") {
+    if (tool && typeof (tool as Tool).execute === "function") return [tool as Tool];
+    // Version 2 descriptors require host-issued invocation authority.
+    return [];
+  }
   let built: unknown;
   try {
     built = (tool as (ctx?: unknown) => unknown)(undefined);
@@ -428,7 +432,7 @@ export async function run(entry: PluginEntry, options: RunOptions = {}): Promise
   const tools: Tool[] = [];
   const config = buildConfigFromEnv(envPrefix, entry.configSchema);
   entry.register({
-    registerTool: (tool: unknown) => tools.push(...resolveCliTools(tool)),
+    registerTool: (tool) => tools.push(...resolveCliTools(tool)),
     pluginConfig: config,
   });
 

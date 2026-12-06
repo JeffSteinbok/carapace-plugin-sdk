@@ -1,3 +1,5 @@
+import type { ToolUpdateCallback } from "./host-tool.js";
+
 /**
  * Per-resource access control for plugin tools, keyed on the calling agent and
  * the verified message sender.
@@ -77,6 +79,10 @@ export interface ToolCallContext {
   readonly accessGroups?: Readonly<Record<string, AccessGroup>>;
   /** Plugin logger, when the host provides one. */
   readonly logger?: ToolLogger;
+  /** Cancellation signal for this invocation, when provided by the host. */
+  readonly signal?: AbortSignal;
+  /** Publish a partial result or public progress update for this invocation. */
+  readonly onUpdate?: ToolUpdateCallback;
 }
 
 /** `"*"` (anyone) or a set of conditions that must all hold. */
@@ -317,6 +323,8 @@ function str(value: unknown): string | undefined {
 export function buildToolCallContext(
   host: HostToolContext | undefined | null,
   logger?: ToolLogger,
+  signal?: AbortSignal,
+  onUpdate?: ToolUpdateCallback,
 ): ToolCallContext {
   const h = (host && typeof host === "object" ? host : {}) as HostToolContext;
   let rootConfig: unknown;
@@ -338,6 +346,8 @@ export function buildToolCallContext(
     accessGroups:
       groups && typeof groups === "object" ? (groups as Record<string, AccessGroup>) : undefined,
     logger,
+    signal,
+    onUpdate,
   };
   for (const key of Object.keys(ctx) as (keyof ToolCallContext)[]) {
     if (ctx[key] === undefined) delete (ctx as Record<string, unknown>)[key];

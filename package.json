@@ -27,12 +27,15 @@
   "scripts": {
     "build": "tsup",
     "prepare": "tsup",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:compat": "tsc -p tests/fixtures/openclaw/tsconfig.json"
   },
   "files": [
     "dist",
     "tsconfig.base.json",
     "README.md",
+    "CHANGELOG.md",
+    "SDK-COMPATIBILITY.md",
     "LICENSE"
   ],
   "keywords": [
@@ -44,11 +47,12 @@
   ],
   "license": "MIT",
   "devDependencies": {
+    "@sinclair/typebox": "^0.34.0",
     "@types/node": "^22",
+    "openclaw": "2026.12.3",
     "tsup": "^8.3.0",
     "typescript": "^5.7",
-    "vitest": "^4.1.8",
-    "@sinclair/typebox": "^0.34.0"
+    "vitest": "^4.1.8"
   },
   "engines": {
     "node": ">=20"
