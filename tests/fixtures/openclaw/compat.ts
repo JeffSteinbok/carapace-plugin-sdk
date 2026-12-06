@@ -26,8 +26,11 @@ const api: PluginApi = host;
 api.registerTool(nativeFactory, { name: "native" });
 api.registerTool(nativeDescriptor, { name: "native-v2" });
 host.registerTool(sdkTool);
-// @ts-expect-error Registration inputs are checked.
-api.registerTool(42);
+// Existing low-level forwarding callbacks can keep an unknown input annotation.
+const forward: PluginApi["registerTool"] = (tool: unknown, opts) => api.registerTool(tool, opts);
+forward(nativeFactory, { name: "legacy-wrapper" });
+// @ts-expect-error Native registration inputs are checked.
+host.registerTool(42);
 
 const configSchema = Type.Object({
   token: secretInputSchema(),

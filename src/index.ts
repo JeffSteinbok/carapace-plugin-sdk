@@ -172,7 +172,7 @@ export function definePlugin<TConfigSchema extends TObject = TObject>(def: {
       cliCommands: def.cliCommands,
       // TypeBox TObject is valid JSON Schema — pass through for the manifest generator.
       configSchema: def.configSchema as unknown as PluginEntry["configSchema"],
-      register(api: PluginApi) {
+      register(api: NativePluginApi) {
         const config = api.pluginConfig ?? {};
 
         const logger = api.logger;
@@ -274,8 +274,10 @@ export type PluginApi = {
    * Register a tool (or tool factory) with OpenClaw. Call once per tool inside register().
    * `definePlugin` registers factories and passes `{ name }` so the host can match
    * the factory to `contracts.tools`; wrappers should forward `opts` unchanged.
+   * The method signature preserves opaque inputs for legacy forwarding wrappers
+   * and accepts the host's narrower registration method.
    */
-  registerTool: (tool: PluginToolRegistration, opts?: PluginToolOptions) => void;
+  registerTool(tool: unknown, opts?: PluginToolOptions): void;
   /** Plugin-scoped logger provided by the host, when available. */
   logger?: ToolLogger;
   /**
@@ -284,6 +286,11 @@ export type PluginApi = {
    * May be undefined if the user has not configured the plugin.
    */
   pluginConfig?: Record<string, unknown>;
+};
+
+/** Use the native input contract for SDK-owned registrations and the host adapter. */
+type NativePluginApi = Omit<PluginApi, "registerTool"> & {
+  registerTool(tool: PluginToolRegistration, opts?: PluginToolOptions): void;
 };
 
 /**
@@ -407,6 +414,9 @@ export function normalizePluginEntry(entry: PluginEntry) {
   return {
     ...entry,
     description: entry.description ?? "",
+    register(api: NativePluginApi) {
+      entry.register(api);
+    },
     configSchema: configSchema && typeof configSchema === "object" && !Array.isArray(configSchema)
       ? { jsonSchema: configSchema as Record<string, unknown> }
       : undefined,

@@ -35,6 +35,12 @@ function valuesAtPath(value: unknown, segments: readonly string[]): unknown[] {
   if (!segments.length) return [value];
   if (!value || typeof value !== "object") return [];
   const [key, ...remaining] = segments;
+  if (Array.isArray(value)) {
+    if (key === "*") return value.flatMap((child) => valuesAtPath(child, remaining));
+    // OpenClaw only recognizes canonical array indices up to 100,000.
+    if (!/^(0|[1-9]\d*)$/.test(key) || Number(key) > 100_000 || Number(key) >= value.length) return [];
+    return valuesAtPath(value[Number(key)], remaining);
+  }
   const record = value as Record<string, unknown>;
   const children = key === "*" ? Object.values(record) : Object.hasOwn(record, key) ? [record[key]] : [];
   return children.flatMap((child) => valuesAtPath(child, remaining));
@@ -43,7 +49,10 @@ function valuesAtPath(value: unknown, segments: readonly string[]): unknown[] {
 export function readPluginSecrets(config: unknown, declarations?: PluginSecretInputs): string[] {
   const secrets = new Set<string>();
   for (const { path } of declarations?.paths ?? []) {
-    for (const value of valuesAtPath(config, path.split("."))) {
+    // Match OpenClaw's plugin-config contract normalization: split, trim and drop empty segments.
+    const segments = path.split(".").map((segment) => segment.trim()).filter(Boolean);
+    if (!segments.length) continue;
+    for (const value of valuesAtPath(config, segments)) {
       if (value === undefined) continue;
       if (typeof value !== "string") {
         throw new Error("Plugin credential is unresolved or invalid. Check the OpenClaw secret configuration.");

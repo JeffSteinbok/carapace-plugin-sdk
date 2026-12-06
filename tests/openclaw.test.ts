@@ -31,7 +31,7 @@ describe("SecretRef-aware tools", () => {
     expect(Value.Check(schema, "long enough")).toBe(true);
   });
 
-  function register(token: unknown) {
+  function register(token: unknown, path = "accounts.*.token") {
     const info = vi.fn();
     const warn = vi.fn();
     const execute = vi.fn();
@@ -39,7 +39,7 @@ describe("SecretRef-aware tools", () => {
       id: "secret-test",
       name: "Secret test",
       configSchema,
-      configContracts: { secretInputs: { paths: [{ path: "accounts.*.token" }] } },
+      configContracts: { secretInputs: { paths: [{ path }] } },
       tools: (tool) => [tool({
         name: "echo",
         description: "Fixture",
@@ -82,9 +82,13 @@ describe("SecretRef-aware tools", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it("passes cancellation through and removes credentials from both result surfaces, logs and progress", async () => {
+  it.each([
+    "accounts.*.token",
+    "  accounts . * .. token  ",
+    "  accounts . a . token  ",
+  ])("redacts declared credential path %j across results, logs and progress", async (path) => {
     const token = 'sample "credential"\\test';
-    const { tool, info, warn, execute } = register(token);
+    const { tool, info, warn, execute } = register(token, path);
     const progress = vi.fn();
     const { signal } = new AbortController();
     const result = await tool.execute("c1", {}, signal, progress);
