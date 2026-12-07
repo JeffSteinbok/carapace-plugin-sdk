@@ -327,6 +327,8 @@ on:
         options: [stable, alpha, beta, rc]
 jobs:
   release:
+    permissions:
+      contents: write
     uses: JeffSteinbok/carapace-plugin-sdk/.github/workflows/plugin-release.yml@v3.4.1
     with:
       version-bump: ${{ inputs.version-bump }}
