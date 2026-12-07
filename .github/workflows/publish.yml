@@ -45,13 +45,15 @@ jobs:
           fi
           version="${version%%+*}"
 
-          case "$version" in
-            *-alpha|*-alpha.*) tag=alpha ;;
-            *-beta|*-beta.*) tag=beta ;;
-            *-rc|*-rc.*) tag=rc ;;
-            *-*) echo "::error::Expected an alpha, beta, or rc prerelease tag"; exit 1 ;;
-            *) tag=latest ;;
-          esac
+          tag=latest
+          if [[ "$version" == *-* ]]; then
+            prerelease="${version#*-}"
+            label="${prerelease%%.*}"
+            case "$label" in
+              alpha|beta|rc) tag="$label" ;;
+              *) echo "::error::Expected an alpha, beta, or rc prerelease tag"; exit 1 ;;
+            esac
+          fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       - name: Publish to npm

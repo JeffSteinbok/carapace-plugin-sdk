@@ -142,7 +142,7 @@ jobs:
       - name: Build
         run: npm run build
 
-      # Commit the bumped package.json (and package-lock.json if present),
+      # Commit the bumped package and lockfiles,
       # create an annotated tag, and push both back to the default branch.
       - name: Commit version bump and tag
         env:
@@ -151,9 +151,12 @@ jobs:
           git config user.name  "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-          # Stage version files. package-lock.json may not exist in all repos.
           git add package.json
-          git add package-lock.json 2>/dev/null || true
+          for lockfile in package-lock.json npm-shrinkwrap.json; do
+            if [[ -f "$lockfile" ]] && ! git check-ignore -q -- "$lockfile"; then
+              git add -- "$lockfile"
+            fi
+          done
 
           git commit -m "Bump version to $VERSION"
           git tag -a "v$VERSION" \

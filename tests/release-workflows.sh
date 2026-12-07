@@ -50,6 +50,28 @@ for workflow in release.yml plugin-release.yml; do
   fi
 done
 
+# Exercise the staging commands with no package-lock.json in the checkout.
+mkdir shrinkwrap
+(
+  cd shrinkwrap
+  printf '%s\n' '{"name":"sample","version":"1.2.3"}' > package.json
+  npm install --package-lock-only --ignore-scripts
+  npm shrinkwrap
+  test ! -e package-lock.json
+
+  git init -q
+  git add package.json npm-shrinkwrap.json
+  git -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm 'Fixture'
+  step_script plugin-release.yml 'Bump version' > bump.sh
+  VERSION_BUMP=patch PRERELEASE=beta bash bump.sh
+  step_script plugin-release.yml 'Commit version bump and tag' |
+    sed '/^git commit /,$d' | bash
+
+  git diff --cached --name-only --exit-code -- package-lock.json
+  git diff --cached --name-only | grep -Fx npm-shrinkwrap.json
+  git show :npm-shrinkwrap.json | jq -e '.version == "1.2.4-beta.0" and .packages[""].version == "1.2.4-beta.0"'
+)
+
 for workflow in publish.yml plugin-publish.yml; do
   step_script "$workflow" 'Determine npm tag' > tag.sh
   for tag in alpha beta rc latest; do
@@ -71,8 +93,13 @@ for workflow in publish.yml plugin-publish.yml; do
     echo "Expected $workflow to reject a mismatched release tag" >&2
     exit 1
   fi
-  printf '%s\n' '{"version":"1.2.3-preview.0"}' > package.json
-  if RELEASE_TAG=v1.2.3-preview.0 bash tag.sh; then
+  printf '%s\n' '{"version":"1.2.3-rc.foo-beta.1"}' > package.json
+  : > "$GITHUB_OUTPUT"
+  RELEASE_TAG=v1.2.3-rc.foo-beta.1 bash tag.sh
+  grep -Fx 'tag=rc' "$GITHUB_OUTPUT"
+
+  printf '%s\n' '{"version":"1.2.3-preview-beta.1"}' > package.json
+  if RELEASE_TAG=v1.2.3-preview-beta.1 bash tag.sh; then
     echo "Expected $workflow to reject an unknown prerelease label" >&2
     exit 1
   fi
