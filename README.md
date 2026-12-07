@@ -303,13 +303,13 @@ Config fields map to environment variables:
 
 ## Reusable CI/CD workflows
 
-Call the shared GitHub Actions workflows from your plugin repo — no workflow logic to copy:
+Pin the shared workflows to an SDK release tag or commit SHA in your plugin repository. Enable Dependabot for GitHub Actions to review updates before adopting them.
 
 ```yaml
 # .github/workflows/ci.yml
 jobs:
   ci:
-    uses: JeffSteinbok/carapace-plugin-sdk/.github/workflows/plugin-ci.yml@main
+    uses: JeffSteinbok/carapace-plugin-sdk/.github/workflows/plugin-ci.yml@v3.4.1
 ```
 
 ```yaml
@@ -324,10 +324,10 @@ on:
         options: [patch, minor, major]
       prerelease:
         type: choice
-        options: ['', alpha, beta, rc]
+        options: [stable, alpha, beta, rc]
 jobs:
   release:
-    uses: JeffSteinbok/carapace-plugin-sdk/.github/workflows/plugin-release.yml@main
+    uses: JeffSteinbok/carapace-plugin-sdk/.github/workflows/plugin-release.yml@v3.4.1
     with:
       version-bump: ${{ inputs.version-bump }}
       prerelease: ${{ inputs.prerelease }}
@@ -341,10 +341,12 @@ on:
     types: [published]
 jobs:
   publish:
-    uses: JeffSteinbok/carapace-plugin-sdk/.github/workflows/plugin-publish.yml@main
+    uses: JeffSteinbok/carapace-plugin-sdk/.github/workflows/plugin-publish.yml@v3.4.1
     secrets:
       npm-token: ${{ secrets.NPM_TOKEN }}
 ```
+
+A patch bump with a prerelease label starts or continues a numbered prerelease. For example, two beta patch bumps move `1.2.3` to `1.2.4-beta.0` and then `1.2.4-beta.1`. A patch bump with the `stable` option promotes `1.2.4-beta.1` to `1.2.4`. Prereleases publish under their label, and stable versions publish under `latest`.
 
 ## Examples
 

@@ -16,11 +16,11 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          ref: ${{ github.event.release.tag_name }}
+          ref: refs/tags/${{ github.event.release.tag_name }}
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
@@ -34,18 +34,27 @@ jobs:
 
       - name: Determine npm tag
         id: npm-tag
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
-          version="${{ github.event.release.tag_name }}"
-          version="${version#v}"
-          if [[ "$version" == *-alpha* ]]; then
-            echo "tag=alpha" >> "$GITHUB_OUTPUT"
-          elif [[ "$version" == *-beta* ]]; then
-            echo "tag=beta" >> "$GITHUB_OUTPUT"
-          elif [[ "$version" == *-rc* ]]; then
-            echo "tag=rc" >> "$GITHUB_OUTPUT"
-          else
-            echo "tag=latest" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          version="${RELEASE_TAG#v}"
+          if [[ "$version" != "$(jq -r '.version' package.json)" ]]; then
+            echo "::error::Release tag does not match package.json version"
+            exit 1
           fi
+          version="${version%%+*}"
+
+          case "$version" in
+            *-alpha|*-alpha.*) tag=alpha ;;
+            *-beta|*-beta.*) tag=beta ;;
+            *-rc|*-rc.*) tag=rc ;;
+            *-*) echo "::error::Expected an alpha, beta, or rc prerelease tag"; exit 1 ;;
+            *) tag=latest ;;
+          esac
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       - name: Publish to npm
-        run: npm publish --access public --provenance --tag ${{ steps.npm-tag.outputs.tag }}
+        env:
+          NPM_TAG: ${{ steps.npm-tag.outputs.tag }}
+        run: npm publish --access public --provenance --tag "$NPM_TAG"

@@ -12,6 +12,9 @@ on:
         type: string
         default: '24'
 
+permissions:
+  contents: read
+
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
@@ -19,16 +22,19 @@ jobs:
       run:
         working-directory: ${{ inputs.working-directory }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ inputs.node-version }}
 
-      # npm install (not npm ci) so optional platform-specific deps (e.g. rollup
-      # native binaries) are always resolved for the current platform, regardless
-      # of whether the lockfile was generated on a different OS.
-      - run: npm install
+      - name: Install dependencies
+        run: |
+          if [[ -f package-lock.json || -f npm-shrinkwrap.json ]]; then
+            npm ci
+          else
+            npm install
+          fi
 
       - name: Verify plugin entry file exists and exports createEntry
         run: |

@@ -7,12 +7,35 @@ on:
         description: Directory of the plugin (default is repo root)
         type: string
         default: .
+      node-version:
+        description: Node.js version to use when building the manifest.
+        type: string
+        default: '24'
+
+permissions:
+  contents: read
 
 jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ inputs.node-version }}
+
+      - name: Build missing manifest
+        working-directory: ${{ inputs.working-directory }}
+        run: |
+          if [[ ! -f openclaw.plugin.json ]]; then
+            if [[ -f package-lock.json || -f npm-shrinkwrap.json ]]; then
+              npm ci
+            else
+              npm install
+            fi
+            npm run build
+          fi
 
       - name: Validate openclaw.plugin.json
         env:
