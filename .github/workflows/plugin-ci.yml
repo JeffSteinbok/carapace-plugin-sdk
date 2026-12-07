@@ -28,13 +28,10 @@ jobs:
         with:
           node-version: ${{ inputs.node-version }}
 
-      - name: Install dependencies
-        run: |
-          if [[ -f package-lock.json || -f npm-shrinkwrap.json ]]; then
-            npm ci
-          else
-            npm install
-          fi
+      # npm install (not npm ci) so optional platform-specific deps (e.g. rollup
+      # native binaries) are always resolved for the current platform, regardless
+      # of whether the lockfile was generated on a different OS.
+      - run: npm install
 
       - name: Verify plugin entry file exists and exports createEntry
         run: |
