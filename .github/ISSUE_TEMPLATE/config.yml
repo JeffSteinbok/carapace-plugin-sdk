@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerabilities
+    url: https://github.com/JeffSteinbok/carapace-plugin-sdk/blob/main/SECURITY.md
+    about: Review the security policy before reporting a vulnerability. Keep details out of public issues.
