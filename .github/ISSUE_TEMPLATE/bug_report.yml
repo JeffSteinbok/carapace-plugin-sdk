@@ -1,0 +1,40 @@
+name: Bug Report
+description: Report a problem with the Carapace Plugin SDK.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This report is public. Never paste secrets or personal data.**
+        Use sample data. Remove plugin secrets and private configuration from logs. For vulnerabilities, see [SECURITY.md](https://github.com/JeffSteinbok/carapace-plugin-sdk/blob/main/SECURITY.md).
+  - type: input
+    id: version
+    attributes:
+      label: carapace-plugin-sdk version or commit
+    validations:
+      required: true
+  - type: input
+    id: tool
+    attributes:
+      label: SDK function or helper
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened?
+      description: Include the steps to reproduce the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Redacted logs
+      description: Include only relevant lines after removing secrets and personal data.
+      render: text
