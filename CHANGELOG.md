@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Publish plugins with npm provenance and OIDC trusted publishing. Callers must grant `id-token: write`. The `npm-token` secret is optional during migration.
 - Add an optional `onRegister(config, api)` hook to `definePlugin`. It receives schema-inferred config after tool registration. Async initialization runs in the background and failures log a warning.
 
 ## 3.4.0 (unreleased)

@@ -11,13 +11,15 @@ on:
         default: '24'
     secrets:
       npm-token:
-        required: true
+        description: Optional migration token for packages awaiting npm trusted publisher setup
+        required: false
 
 jobs:
   publish:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      id-token: write
     defaults:
       run:
         working-directory: ${{ inputs.working-directory }}
@@ -66,7 +68,7 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       - name: Publish to npm
-        run: npm publish --access public --tag "$NPM_TAG"
+        run: npm publish --access public --provenance --tag "$NPM_TAG"
         env:
           NPM_TAG: ${{ steps.npm-tag.outputs.tag }}
           NODE_AUTH_TOKEN: ${{ secrets.npm-token }}

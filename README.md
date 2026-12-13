@@ -367,10 +367,25 @@ on:
     types: [published]
 jobs:
   publish:
-    uses: JeffSteinbok/carapace-plugin-sdk/.github/workflows/plugin-publish.yml@v3.4.1
-    secrets:
-      npm-token: ${{ secrets.NPM_TOKEN }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: JeffSteinbok/carapace-plugin-sdk/.github/workflows/plugin-publish.yml@<sdk-ref>
 ```
+
+Replace `<sdk-ref>` with a release tag or commit SHA containing trusted publishing support. The older `v3.4.1` workflow still requires a token.
+
+### Configure npm trusted publishing
+
+The reusable workflow publishes public packages with provenance using GitHub Actions OIDC. Set this up once per plugin package before publishing a release.
+
+1. On npmjs.com, open the package’s **Settings → Trusted Publisher** and select **GitHub Actions**. Enter the plugin repository owner and repository name. For the workflow filename, enter the caller’s filename alone (`publish.yml` above). Leave the environment blank and allow direct `npm publish`. Save the configuration.
+2. Check that `package.json` points `repository.url` at the plugin’s public GitHub repository. Use the default Node 24 or ensure npm is at least 11.5.1 on Node 22.14.0 or later.
+3. Update the caller as shown above and remove its `secrets.npm-token` mapping. The caller must grant `id-token: write` even if you temporarily keep passing `npm-token` during migration. After verifying a tokenless release, revoke the old token and remove the `NPM_TOKEN` secret if unused.
+
+See [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/) for setup and troubleshooting.
+
+### Prerelease tags
 
 A patch bump with a prerelease label starts or continues a numbered prerelease. For example, two beta patch bumps move `1.2.3` to `1.2.4-beta.0` and then `1.2.4-beta.1`. A patch bump with the `stable` option promotes `1.2.4-beta.1` to `1.2.4`. Prereleases publish under their label, and stable versions publish under `latest`.
 
