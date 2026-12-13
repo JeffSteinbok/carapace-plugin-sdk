@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Add an optional `onRegister(config, api)` hook to `definePlugin`. It receives schema-inferred config after tool registration. Async initialization runs in the background and failures log a warning.
+
 ## 3.4.0 (unreleased)
 
 - Normalize descriptions and JSON Schema at the OpenClaw adapter boundary. Type SDK-owned tool registrations and options against the host contract, preserve legacy registration wrappers, and verify both against OpenClaw 2026.12.3 in CI.

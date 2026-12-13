@@ -46,6 +46,14 @@ const createEntry = definePlugin({
   id: "compat",
   name: "OpenClaw compatibility fixture",
   configSchema,
+  async onRegister(config, api) {
+    const token: string = config.token;
+    const nested: string | undefined = config.accounts.main?.token;
+    const pluginApi: PluginApi = api;
+    void [token, nested, pluginApi];
+    // @ts-expect-error Only configSchema fields are available.
+    config.unknownField;
+  },
   configContracts: { secretInputs: { paths: [{ path: "token" }, { path: "accounts.*.token" }] } },
   tools: (tool) => [tool({
     name: "fixture",

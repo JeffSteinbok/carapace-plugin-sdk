@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { Type } from "@sinclair/typebox";
 import { formatResult, definePlugin, type PluginEntry } from "../src/index.js";
 
@@ -49,6 +49,62 @@ describe("formatResult", () => {
 // ---------------------------------------------------------------------------
 
 describe("definePlugin", () => {
+  describe("onRegister", () => {
+    const makeEntry = (onRegister: () => void | Promise<void>) => definePlugin({
+      id: "startup",
+      name: "Startup",
+      configContracts: { secretInputs: { paths: [{ path: "token" }] } },
+      onRegister,
+      tools: (tool) => [tool({
+        name: "ping",
+        description: "Ping.",
+        parameters: Type.Object({}),
+        execute: async () => "pong",
+      })],
+    })();
+
+    it("runs once per registration after tools, with the current config and API", () => {
+      const hook = vi.fn();
+      const entry = makeEntry(hook);
+      expect(hook).not.toHaveBeenCalled();
+      const api = { registerTool: vi.fn(), pluginConfig: { token: "secret" } };
+      entry.register(api);
+      expect(api.registerTool).toHaveBeenCalledBefore(hook);
+      expect(hook).toHaveBeenCalledWith(api.pluginConfig, api);
+      const other = { registerTool: vi.fn() };
+      entry.register(other);
+      expect(hook).toHaveBeenCalledTimes(2);
+      expect(hook).toHaveBeenLastCalledWith({}, other);
+    });
+
+    it.each(["throw", "reject"])("logs a %s without exposing credentials or blocking tools", async (mode) => {
+      const entry = makeEntry(() => {
+        const error = new Error("secret");
+        if (mode === "throw") throw error;
+        return Promise.reject(error);
+      });
+      const warn = vi.fn();
+      const registerTool = vi.fn();
+      expect(entry.register({ registerTool, logger: { warn }, pluginConfig: { token: "secret" } })).toBeUndefined();
+      await Promise.resolve();
+      expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("startup: onRegister failed"));
+      expect(warn.mock.calls[0][0]).not.toContain("secret");
+      expect((await registerTool.mock.calls[0][0].execute("id", {})).details).toBe("pong");
+    });
+
+    it("skips unresolved credentials and warns even without a host logger", () => {
+      const hook = vi.fn();
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        makeEntry(hook).register({ registerTool: vi.fn(), pluginConfig: { token: {} } });
+        expect(hook).not.toHaveBeenCalled();
+        expect(warn).toHaveBeenCalledOnce();
+      } finally {
+        warn.mockRestore();
+      }
+    });
+  });
+
   const createEntry = definePlugin({
     id: "test-plugin",
     name: "Test Plugin",
