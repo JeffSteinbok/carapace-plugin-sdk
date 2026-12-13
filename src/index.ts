@@ -143,10 +143,12 @@ export function definePlugin<TConfigSchema extends TObject = TObject>(def: {
    *
    * Used for three things simultaneously:
    *   1. Runtime JSON Schema for the OpenClaw manifest (validated before register())
-   *   2. TypeScript type inference for `config` in every tool's `execute`
+   *   2. TypeScript type inference for `config` in `onRegister` and every tool's `execute`
    *   3. Environment variable mapping for the standalone CLI
    */
   configSchema?: TConfigSchema;
+  /** Runs after tools are registered. Async work runs in the background. Failures are logged. */
+  onRegister?: (config: ResolvedPluginConfig<Static<TConfigSchema>>, api: PluginApi) => void | Promise<void>;
   /**
    * Declare your tools here. Receives a typed `tool()` factory as its argument.
    *
@@ -181,6 +183,22 @@ export function definePlugin<TConfigSchema extends TObject = TObject>(def: {
           const factory = createToolFactory(toolDef, config, logger, def.configContracts?.secretInputs);
           const optional = def.toolMetadata?.[toolDef.name]?.optional;
           api.registerTool(factory, { name: toolDef.name, ...(optional === undefined ? {} : { optional }) });
+        }
+
+        if (def.onRegister) {
+          const warn = () => {
+            // Hook errors may contain credentials. Keep their contents out of host logs.
+            const message = `${def.id}: onRegister failed. Tools remain registered.`;
+            if (logger?.warn) logger.warn(message);
+            else console.warn(message);
+          };
+          try {
+            readPluginSecrets(config, def.configContracts?.secretInputs);
+            const result = def.onRegister(config as ResolvedPluginConfig<Static<TConfigSchema>>, api);
+            void Promise.resolve(result).catch(warn);
+          } catch {
+            warn();
+          }
         }
       },
     };
@@ -266,8 +284,7 @@ function createToolFactory(
 /**
  * The API object passed to your plugin's `register()` function.
  *
- * When using `definePlugin`, you never see this directly — the SDK handles it.
- * It is exported for advanced use cases and for the generated adapter.
+ * Also passed to the optional `onRegister` hook in `definePlugin`.
  */
 export type PluginApi = {
   /**

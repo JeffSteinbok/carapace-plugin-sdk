@@ -68,6 +68,30 @@ Nothing else to write. No registration boilerplate, no result wrapping, no manif
 | Tool names | `contracts.tools` list in the manifest — derived by `definePlugin` and declared explicitly by raw `register()` plugins |
 | `src/plugin.ts` | `dist/adapter.js`, `dist/bin/*.js`, `openclaw.plugin.json` |
 
+### Initialize a plugin with `onRegister`
+
+Add an optional hook to `definePlugin` to start work once per `register()` call.
+It receives the same config type as `execute`, inferred from `configSchema`,
+and the host's `PluginApi`. You can omit the second parameter.
+
+```ts
+configSchema: Type.Object({ providers: Type.Optional(Type.Array(Type.String())) }),
+async onRegister(config, api) {
+  await loadProviders(config.providers ?? []);
+  api.logger?.info?.("Providers loaded");
+},
+```
+
+OpenClaw validates config before registration. The standalone CLI also runs the
+hook with config from the environment. The hook starts after tool registration.
+`register()` returns synchronously, so tools that depend on async initialization
+should await a shared readiness promise.
+
+If a declared credential is unresolved, the SDK skips the hook. In that case,
+or if the hook throws or rejects, the SDK warns through the host logger (or
+`console.warn` when unavailable) and leaves tools registered. The warning omits
+error details to protect credentials. Avoid logging secrets through the raw API.
+
 ### Result grading (v3)
 
 Since v3, the value you return is also the result's `details`. OpenClaw grades a tool call from `details`, so a top-level `error` (truthy), `ok: false`, `success: false`, `timedOut: true`, nonzero `exitCode`, or a failure-word `status` (`"failed"`, `"unavailable"`, `"disabled"`, `"cancelled"`, `"invalid"`, …) marks the call failed. Return those keys only to signal failure; put domain values that use these names under a wrapper key (`{ shipment: { status } }`).
