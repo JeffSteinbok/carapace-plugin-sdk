@@ -1,8 +1,8 @@
 name: Plugin Release
 
 # Reusable workflow — call this from your plugin repo's release.yml.
-# Runs CI + manifest validation first, then bumps the version in package.json,
-# commits and tags the bump, and creates a draft GitHub release.
+# Derives the next version from the latest tag and creates a draft GitHub release.
+# Nothing is pushed to the default branch; the tag is created when the release is published.
 #
 # npm publish happens in a separate publish.yml triggered by "release: published",
 # so you can review and edit the draft release notes before anything is published to npm.
@@ -68,26 +68,19 @@ on:
         default: "24"
 
 jobs:
-  # CI runs build + test + manifest validation (all in one job so the generated
-  # openclaw.plugin.json is available for validation after build).
-  ci:
-    uses: ./.github/workflows/plugin-ci.yml
-    with:
-      node-version: ${{ inputs.node-version }}
-
   # Bump the version and create a draft GitHub release.
   # npm publish happens in a separate publish.yml triggered by "release: published".
-  # Only runs after CI succeeds.
   release:
-    needs: [ci]
+    # CI is a required check on the default branch, so it is not rerun here.
+    if: github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
     permissions:
-      contents: write   # needed to push the version-bump commit and create a release
+      contents: write   # needed to create the release (and its tag)
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Full history needed so git can push the bump commit back.
+          # Full history/tags needed to find the latest released version.
           fetch-depth: 0
           # Use the built-in GITHUB_TOKEN — no PAT required.
           token: ${{ secrets.GITHUB_TOKEN }}
@@ -122,6 +115,12 @@ jobs:
             *) echo "::error::Expected an empty prerelease label, stable, alpha, beta, or rc"; exit 1 ;;
           esac
 
+          # Tags are the source of truth: releases no longer commit a bump to
+          # main, so package.json on main may lag. Seed from the highest tag.
+          latest=$(git -c versionsort.suffix=- tag -l 'v[0-9]*' --sort=-v:refname | head -n1)
+          if [ -n "$latest" ]; then
+            npm version "${latest#v}" --no-git-tag-version --allow-same-version >/dev/null
+          fi
           current=$(jq -r '.version' package.json)
           bump="$VERSION_BUMP"
           set --
@@ -144,29 +143,6 @@ jobs:
       - name: Build
         run: npm run build
 
-      # Commit the bumped package and lockfiles,
-      # create an annotated tag, and push both back to the default branch.
-      - name: Commit version bump and tag
-        env:
-          VERSION: ${{ steps.version.outputs.new }}
-        run: |
-          git config user.name  "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-
-          git add package.json
-          for lockfile in package-lock.json npm-shrinkwrap.json; do
-            if [[ -f "$lockfile" ]] && ! git check-ignore -q -- "$lockfile"; then
-              git add -- "$lockfile"
-            fi
-          done
-
-          git commit -m "Bump version to $VERSION"
-          git tag -a "v$VERSION" \
-              -m "Release v$VERSION"
-
-          git push
-          git push origin "v$VERSION"
-
       # Create a draft GitHub release so you can review and edit release notes
       # before publishing. Promote it to published from the Releases UI.
       # Publishing the release triggers publish.yml which publishes to npm.
@@ -183,6 +159,7 @@ jobs:
           gh release create "v${VERSION}" \
             --title "v${VERSION}" \
             --draft \
+            --target "$GITHUB_SHA" \
             $prerelease_flag \
             --generate-notes \
             --notes "## v${VERSION}

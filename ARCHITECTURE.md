@@ -174,7 +174,7 @@ Manifest validation runs **after build** (not as a separate job) because the man
 
 ### `plugin-release.yml`
 
-Triggered by `workflow_dispatch`. Runs CI first, then on success: bumps `package.json` version, commits + tags, and creates a draft GitHub release.
+Triggered by `workflow_dispatch` (default branch only; CI is a required check there, so it is not rerun). Derives the next version from the latest `v*` tag and creates a draft GitHub release targeting the current commit. Nothing is pushed to the default branch; the tag is created when the release is published, and `plugin-publish.yml` sets `package.json`'s version from the tag at publish time.
 
 Prerelease labels (`alpha`, `beta`, `rc`) set the draft as a pre-release in GitHub. npm publish happens separately when the draft is promoted to published (see `plugin-publish.yml`).
 
