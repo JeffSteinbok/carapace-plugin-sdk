@@ -5,12 +5,9 @@
 - Wait for all required checks to pass before merging. Never enable auto-merge to skip the wait.
 - Never commit secrets or tokens.
 
-## SDK versions
+## Versions and releases
 
-Change versions only through a normal pull request. Do not run Prepare Release
-to make a version change. It currently pushes the version commit and tag
-directly, then creates a draft GitHub release. Publishing the draft triggers
-the npm publish workflow.
+Never commit version changes to `main` by hand or push tags. Releases are made with the Prepare Release workflow (Actions tab): the next version is derived from the latest release, the version is set only in the CI runner, and the tag is created with the GitHub release. Nothing is pushed to `main`, so `package.json` on `main` may lag the released version.
 
 ## Local checks
 

@@ -1,7 +1,8 @@
 name: Prepare Release
 
 # Triggered manually from the GitHub Actions UI (Actions → Prepare Release → Run workflow).
-# Runs the full CI suite, bumps the version, and creates a draft GitHub release.
+# Derives the next version from the latest tag and creates a draft GitHub release
+# (the tag is created when the release is published). Nothing is pushed to main.
 # npm publish happens automatically when you publish the draft release (see publish.yml).
 
 on:
@@ -30,20 +31,17 @@ permissions:
   contents: read
 
 jobs:
-  ci:
-    uses: ./.github/workflows/ci.yml
-
   prepare:
-    needs: ci
+    # CI is a required check on main, so the full suite is not rerun here.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
-      contents: write    # push version-bump commit + tag + create release
+      contents: write    # create the release (and its tag)
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          token: ${{ secrets.VERSION_BUMP_TOKEN }}
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -71,6 +69,12 @@ jobs:
             *) echo "::error::Expected an empty prerelease label, stable, alpha, beta, or rc"; exit 1 ;;
           esac
 
+          # Tags are the source of truth: releases no longer commit a bump to
+          # main, so package.json on main may lag. Seed from the highest tag.
+          latest=$(git -c versionsort.suffix=- tag -l 'v[0-9]*' --sort=-v:refname | head -n1)
+          if [ -n "$latest" ]; then
+            npm version "${latest#v}" --no-git-tag-version --allow-same-version >/dev/null
+          fi
           current=$(jq -r '.version' package.json)
           bump="$VERSION_BUMP"
           set --
@@ -91,23 +95,6 @@ jobs:
       - name: Build
         run: npm run build
 
-      - name: Commit version bump and tag
-        env:
-          VERSION: ${{ steps.version.outputs.new }}
-        run: |
-          git config user.name  "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-
-          git add package.json
-          git add package-lock.json 2>/dev/null || true
-
-          git commit -m "Bump version to $VERSION"
-          git tag -a "v$VERSION" \
-              -m "Release v$VERSION"
-
-          git push
-          git push origin "v$VERSION"
-
       - name: Create GitHub release (draft)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -121,6 +108,7 @@ jobs:
           gh release create "v${VERSION}" \
             --title "v${VERSION}" \
             --draft \
+            --target "$GITHUB_SHA" \
             $prerelease_flag \
             --notes "## v${VERSION}
 

@@ -41,6 +41,11 @@ jobs:
             npm install
           fi
 
+      - name: Set version from release tag
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: npm version "${RELEASE_TAG#v}" --no-git-tag-version --allow-same-version
+
       - run: npm run build
 
       - name: Determine npm tag
@@ -50,10 +55,6 @@ jobs:
         run: |
           set -euo pipefail
           version="${RELEASE_TAG#v}"
-          if [[ "$version" != "$(jq -r '.version' package.json)" ]]; then
-            echo "::error::Release tag does not match package.json version"
-            exit 1
-          fi
           version="${version%%+*}"
 
           tag=latest

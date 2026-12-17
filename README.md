@@ -338,7 +338,7 @@ jobs:
 
 ```yaml
 # .github/workflows/release.yml
-# Bumps the version, commits + tags, and creates a draft GitHub release.
+# Derives the next version from the latest tag and creates a draft GitHub release (no push to main).
 # Review and edit the draft, then publish it to trigger npm publish.
 on:
   workflow_dispatch:

@@ -5,6 +5,7 @@ workflows="$(cd "$(dirname "$0")/../.github/workflows" && pwd)"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
+git init -q
 
 # Run the actual inline shell from each workflow without pushing or publishing.
 step_script() {
@@ -50,27 +51,25 @@ for workflow in release.yml plugin-release.yml; do
   fi
 done
 
-# Exercise the staging commands with no package-lock.json in the checkout.
-mkdir shrinkwrap
-(
-  cd shrinkwrap
-  printf '%s\n' '{"name":"sample","version":"1.2.3"}' > package.json
-  npm install --package-lock-only --ignore-scripts
-  npm shrinkwrap
-  test ! -e package-lock.json
+# Versions are seeded from the highest release tag, not package.json on main.
+for workflow in release.yml plugin-release.yml; do
+  rm -rf tagged && mkdir tagged
+  (
+    cd tagged
+    git init -q
+    printf '%s\n' '{"name":"sample","version":"0.0.1"}' > package.json
+    npm install --package-lock-only --ignore-scripts
+    git add -A
+    git -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm 'Fixture'
+    git tag v1.2.3
+    step_script "$workflow" 'Bump version' > bump.sh
+    check_bump patch '' 1.2.4 latest
 
-  git init -q
-  git add package.json npm-shrinkwrap.json
-  git -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm 'Fixture'
-  step_script plugin-release.yml 'Bump version' > bump.sh
-  VERSION_BUMP=patch PRERELEASE=beta bash bump.sh
-  step_script plugin-release.yml 'Commit version bump and tag' |
-    sed '/^git commit /,$d' | bash
-
-  git diff --cached --name-only --exit-code -- package-lock.json
-  git diff --cached --name-only | grep -Fx npm-shrinkwrap.json
-  git show :npm-shrinkwrap.json | jq -e '.version == "1.2.4-beta.0" and .packages[""].version == "1.2.4-beta.0"'
-)
+    git checkout -q -- .
+    git tag v1.2.4-beta.0
+    check_bump patch beta 1.2.4-beta.1 beta
+  )
+done
 
 for workflow in publish.yml plugin-publish.yml; do
   step_script "$workflow" 'Determine npm tag' > tag.sh
@@ -89,10 +88,6 @@ for workflow in publish.yml plugin-publish.yml; do
   : > "$GITHUB_OUTPUT"
   RELEASE_TAG=v1.2.3-beta bash tag.sh
   grep -Fx 'tag=beta' "$GITHUB_OUTPUT"
-  if RELEASE_TAG=v1.2.3 bash tag.sh; then
-    echo "Expected $workflow to reject a mismatched release tag" >&2
-    exit 1
-  fi
   printf '%s\n' '{"version":"1.2.3-rc.foo-beta.1"}' > package.json
   : > "$GITHUB_OUTPUT"
   RELEASE_TAG=v1.2.3-rc.foo-beta.1 bash tag.sh
